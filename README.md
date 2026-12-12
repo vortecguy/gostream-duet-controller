@@ -15,6 +15,7 @@ It turns the screen into a simple controller for an **OSEE GoStream Duet**:
 | [Hardware](docs/HARDWARE.md) | The board, pins, power, mounting and PoE options |
 | [Protocol notes](docs/PROTOCOL.md) | Developers: GoStream TCP, AVer VISCA tally, touch controller |
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | When something doesn't connect or respond |
+| [Flyer](docs/flyer/flyer.pdf) ([PNG](docs/flyer/flyer.png), [HTML source](docs/flyer/flyer.html)) | A one-page Letter handout |
 
 ## Flashing
 
