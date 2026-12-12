@@ -252,13 +252,16 @@ void GoStream::loop() {
   }
 
   handleBytes();
+  // handleBytes() stamps lastRx_ with a fresh millis(), which can be later
+  // than `now`; re-read the clock so the stale check can't wrap around.
+  const uint32_t t = millis();
 
-  if (now - lastPoll_ >= POLL_MS) {
-    lastPoll_ = now;
+  if (t - lastPoll_ >= POLL_MS) {
+    lastPoll_ = t;
     requestState();
   }
 
-  if (now - lastRx_ > STALE_MS) {
+  if (t - lastRx_ > STALE_MS) {
     Serial.println("[gostream] no reply, reconnecting");
     client_.stop();
     return;
