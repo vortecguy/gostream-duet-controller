@@ -34,6 +34,7 @@ constexpr int AUTO_W = W - 2 * PAD;
 constexpr uint32_t TAP_COOLDOWN_MS = 250;
 constexpr uint32_t TOUCH_RELEASE_TIMEOUT_MS = 400;
 constexpr uint32_t LONG_PRESS_MS = 3000;
+constexpr uint32_t BLINK_HALF_MS = 300;  // AUTO blink: 300 ms on, 300 ms off
 
 // Setup screen EXIT button
 constexpr int EXIT_W = 132;
@@ -61,7 +62,7 @@ AverTally tally;
 
 uint16_t C_BG, C_BAR_LINE, C_TEXT, C_MUTED, C_IDLE_BG, C_IDLE_EDGE, C_IDLE_TEXT,
     C_PGM_BG, C_PGM_EDGE, C_PVW_BG, C_PVW_EDGE, C_AUTO_BG, C_AUTO_EDGE, C_AUTO_TEXT,
-    C_BUSY_BG, C_OFF_BG, C_OFF_EDGE, C_OFF_TEXT;
+    C_BUSY_BG, C_BLINK_BG, C_OFF_BG, C_OFF_EDGE, C_OFF_TEXT;
 
 void initColors() {
   auto c = [](uint32_t rgb) { return tft.color565(rgb >> 16, (rgb >> 8) & 0xFF, rgb & 0xFF); };
@@ -80,6 +81,7 @@ void initColors() {
   C_AUTO_EDGE = c(0xFFC95C);
   C_AUTO_TEXT = c(0x1A1205);
   C_BUSY_BG = c(0xFFFFFF);
+  C_BLINK_BG = c(0x3A2804);  // AUTO's "off" phase while blinking
   C_OFF_BG = c(0x15171B);
   C_OFF_EDGE = c(0x23272E);
   C_OFF_TEXT = c(0x4A525E);
@@ -184,12 +186,31 @@ void drawAuto(Link link) {
   }
 
   if (gs.inTransition()) {
-    panel(AUTO_X, AUTO_Y, AUTO_W, AUTO_H, 10, C_BUSY_BG, C_BUSY_BG);
-    canvas.setTextColor(C_BG);
+    // Blink for as long as the switcher's auto transition runs, with a
+    // countdown and progress bar timed from its rate for the current style.
+    const uint32_t el = gs.transitionElapsedMs();
+    const uint32_t dur = gs.transitionDurationMs();
+    const bool lit = (el / BLINK_HALF_MS) % 2 == 0;
+    const uint16_t fill = lit ? C_AUTO_BG : C_BLINK_BG;
+    const uint16_t fg = lit ? C_AUTO_TEXT : C_AUTO_EDGE;
+    panel(AUTO_X, AUTO_Y, AUTO_W, AUTO_H, 10, C_AUTO_EDGE, fill);
+    canvas.setTextColor(fg);
     canvas.setFreeFont(&FreeSansBold24pt7b);
-    canvas.drawString("TRANSITION", cx, AUTO_Y + AUTO_H / 2 - 14);
+    canvas.drawString("AUTO", cx, AUTO_Y + AUTO_H / 2 - 18);
     canvas.setFreeFont(&FreeSansBold9pt7b);
-    canvas.drawString("IN PROGRESS", cx, AUTO_Y + AUTO_H / 2 + 30);
+    if (dur) {
+      const uint32_t left = el < dur ? dur - el : 0;
+      char sub[40];
+      snprintf(sub, sizeof sub, "%s   %lu.%lu s", gs.transitionStyleName(),
+               (unsigned long)(left / 1000), (unsigned long)((left % 1000) / 100));
+      canvas.drawString(sub, cx, AUTO_Y + AUTO_H / 2 + 22);
+      const int bx = AUTO_X + 16, bw = AUTO_W - 32, by = AUTO_Y + AUTO_H - 22, bh = 8;
+      const int done = (int)((uint64_t)bw * (el < dur ? el : dur) / dur);
+      canvas.fillRoundRect(bx, by, bw, bh, 4, lit ? C_AUTO_EDGE : C_OFF_BG);
+      if (done > 0) canvas.fillRoundRect(bx, by, done, bh, 4, fg);
+    } else {
+      canvas.drawString("TRANSITION IN PROGRESS", cx, AUTO_Y + AUTO_H / 2 + 26);
+    }
     return;
   }
 
@@ -462,6 +483,14 @@ void loop() {
 
   if (showInfo && millis() - infoOpenedAt > INFO_TIMEOUT_MS) {
     showInfo = false;
+    infoDirty = true;
+  }
+
+  // While a transition runs, redraw every 100 ms for the blink + countdown.
+  static uint32_t lastAnim = 0;
+  const uint32_t anim = (gs.inTransition() && !showInfo && !inSetup()) ? gs.transitionElapsedMs() / 100 + 1 : 0;
+  if (anim != lastAnim) {
+    lastAnim = anim;
     infoDirty = true;
   }
 

@@ -17,7 +17,9 @@ constexpr uint32_t POLL_MS = 1000;            // state refresh + keepalive
 constexpr uint32_t STALE_MS = 5000;           // no reply for this long -> reconnect
 constexpr uint32_t TRANSITION_POLL_MS = 150;
 constexpr uint32_t TRANSITION_MIN_MS = 400;
-constexpr uint32_t TRANSITION_MAX_MS = 8000;
+constexpr uint32_t TRANSITION_GRACE_MS = 3000;  // give up this long after the expected end
+constexpr uint32_t TRANSITION_MAX_MS = 10000;   // ...or after this when the rate is unknown
+constexpr uint32_t SETTINGS_POLL_MS = 5000;     // transition style + rates
 
 uint16_t crc16modbus(const uint8_t* d, size_t n) {
   uint16_t crc = 0xFFFF;
@@ -42,6 +44,29 @@ bool toInt(JsonVariantConst v, int& out) {
   }
   if (v.is<float>()) { out = (int)v.as<float>(); return true; }
   return false;
+}
+
+bool toFloat(JsonVariantConst v, float& out) {
+  if (v.is<float>()) { out = v.as<float>(); return true; }
+  if (v.is<const char*>()) {
+    const char* s = v.as<const char*>();
+    if (!s || !*s) return false;
+    char* end = nullptr;
+    float f = strtof(s, &end);
+    if (end == s) return false;
+    out = f;
+    return true;
+  }
+  return false;
+}
+
+bool firstFloat(JsonVariantConst value, float& out) {
+  if (value.is<JsonArrayConst>()) {
+    JsonArrayConst a = value.as<JsonArrayConst>();
+    if (a.size() == 0) return false;
+    return toFloat(a[0], out);
+  }
+  return toFloat(value, out);
 }
 
 bool firstInt(JsonVariantConst value, int& out) {
@@ -91,6 +116,23 @@ void GoStream::requestState() {
   send("pgmIndex", "get", 0, false);
   send("pvwIndex", "get", 0, false);
   send("transitionStatus", "get", 0, false);
+}
+
+void GoStream::requestTransitionSettings() {
+  send("transitionStyle", "get", 0, false);
+  send("transitionMixRate", "get", 0, false);
+  send("transitionDipRate", "get", 0, false);
+  send("transitionWipeRate", "get", 0, false);
+}
+
+uint32_t GoStream::transitionDurationMs() const {
+  const float r = rates_[style_];
+  return r > 0 ? (uint32_t)(r * 1000.0f + 0.5f) : 0;
+}
+
+const char* GoStream::transitionStyleName() const {
+  static const char* names[] = {"MIX", "DIP", "WIPE"};
+  return names[style_];
 }
 
 void GoStream::setPreview(int inputNum) {
@@ -182,6 +224,8 @@ void GoStream::onConnected() {
   rxLen_ = 0;
   send("inputList", "get", 0, false);
   requestState();
+  requestTransitionSettings();
+  lastSettingsPoll_ = millis();
   changed();
 }
 
@@ -220,8 +264,15 @@ void GoStream::loop() {
     return;
   }
 
+  if (now - lastSettingsPoll_ >= SETTINGS_POLL_MS && !inTransition_) {
+    lastSettingsPoll_ = now;
+    requestTransitionSettings();
+  }
+
   if (inTransition_) {
-    if (now - transitionStarted_ > TRANSITION_MAX_MS) {
+    const uint32_t dur = transitionDurationMs();
+    const uint32_t limit = dur ? dur + TRANSITION_GRACE_MS : TRANSITION_MAX_MS;
+    if (now - transitionStarted_ > limit) {
       inTransition_ = false;
       requestState();
       changed();
@@ -292,6 +343,25 @@ void GoStream::handlePacket(const uint8_t* json, size_t len) {
       requestState();
       changed();
     }
+  } else if (!strcmp(id, "transitionStyle")) {
+    // "Mix" / "Dip" / "Wipe" (or 0 / 1 / 2)
+    JsonVariantConst x = value.is<JsonArrayConst>() ? value[0] : value;
+    int st = -1;
+    if (x.is<const char*>()) {
+      const char* n = x.as<const char*>();
+      if (!strcasecmp(n, "Mix")) st = 0;
+      else if (!strcasecmp(n, "Dip")) st = 1;
+      else if (!strcasecmp(n, "Wipe")) st = 2;
+      else toInt(x, st);
+    } else {
+      toInt(x, st);
+    }
+    if (st >= 0 && st < 3 && st != style_) { style_ = st; changed(); }
+  } else if (!strcmp(id, "transitionMixRate") || !strcmp(id, "transitionDipRate") ||
+             !strcmp(id, "transitionWipeRate")) {
+    float r = 0;
+    const int which = id[10] == 'M' ? 0 : id[10] == 'D' ? 1 : 2;  // "transition" is 10 chars
+    if (firstFloat(value, r) && r > 0 && r <= 30 && r != rates_[which]) { rates_[which] = r; changed(); }
   } else if (!strcmp(id, "inputList")) {
     // value may be [1,2,3,4] or ["1,2,3,4"]
     int ids[MAX_INPUTS];

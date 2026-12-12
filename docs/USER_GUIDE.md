@@ -24,7 +24,7 @@ To set the controller up for the first time, see the Wi-Fi setup section of the 
 | **Green** input button, "PREVIEW" | That input is next. AUTO will take it to air |
 | Grey input button | Not on program or preview |
 | **Amber** AUTO button | Ready. Tap it to run the transition |
-| White "TRANSITION IN PROGRESS" | The switcher is mid-transition. Taps are ignored until it finishes |
+| **AUTO blinking**, with a countdown and progress bar | A transition is running. The countdown uses the auto transition rate set on the GoStream for the current style (MIX, DIP or WIPE). Taps are ignored until it finishes |
 | Dark, greyed-out buttons | Not connected. Look at the dot in the top bar |
 
 ### Everyday use

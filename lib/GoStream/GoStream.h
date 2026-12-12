@@ -29,6 +29,11 @@ class GoStream {
   int programInput() const { return idToInput(pgmId_); }
   int previewInput() const { return idToInput(pvwId_); }
   bool inTransition() const { return inTransition_; }
+  // Auto transition length for the current style, from the switcher
+  // (0 = not reported yet), and how long the running one has been going.
+  uint32_t transitionDurationMs() const;
+  uint32_t transitionElapsedMs() const { return inTransition_ ? millis() - transitionStarted_ : 0; }
+  const char* transitionStyleName() const;  // "MIX", "DIP" or "WIPE"
   bool hasState() const { return pgmId_ >= 0 && pvwId_ >= 0; }
 
   // Bumped whenever anything visible changes.
@@ -37,6 +42,7 @@ class GoStream {
  private:
   void send(const char* id, const char* type, int value, bool hasValue);
   void requestState();
+  void requestTransitionSettings();
   void handleBytes();
   void handlePacket(const uint8_t* json, size_t len);
   int idToInput(int id) const;
@@ -68,6 +74,9 @@ class GoStream {
   uint32_t transitionStarted_ = 0;
   bool sawTransitionActive_ = false;
   uint32_t lastTransitionPoll_ = 0;
+  uint32_t lastSettingsPoll_ = 0;
+  int style_ = 0;                        // 0 mix, 1 dip, 2 wipe
+  float rates_[3] = {0, 0, 0};           // seconds; 0 = unknown
 
   uint8_t rx_[2048];
   size_t rxLen_ = 0;

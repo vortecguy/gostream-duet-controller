@@ -32,12 +32,15 @@ EB A6 00 <length: u16 LE> <JSON, UTF-8> <CRC16-Modbus: u16 LE>
 | `pvwIndex` | Preview source (set and push) |
 | `autoTransition` | Run the auto transition |
 | `transitionStatus` | Whether a transition is running. Polled every 150 ms during one |
+| `transitionStyle` | Current style: `"Mix"`, `"Dip"` or `"Wipe"` |
+| `transitionMixRate` / `transitionDipRate` / `transitionWipeRate` | Auto transition length in seconds for each style. Polled every 5 s and used to time the AUTO button's blink and countdown |
 | `inputList` | Source IDs. Newer firmware reports `1..4`. Older firmware doesn't answer, so the default is `0..3` |
 
 ### Connection behaviour
 
 - The connect is non-blocking, so the UI never freezes while the switcher is unreachable.
 - State is polled every 1 s as a backup to pushes. With no data for 5 s, the controller reconnects.
+- A transition that never reports finished is cleared 3 s after its expected end (10 s if the rate is unknown).
 
 ## AVer tally (VISCA over IP, UDP 52381)
 
