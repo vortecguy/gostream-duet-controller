@@ -8,6 +8,8 @@ The controller is on Wi-Fi but can't reach the GoStream.
 2. Check the switcher's real IP in its network menu or in GoStream Studio. Give the switcher a **static IP** so it doesn't change.
 3. From a computer on the same network, run `ping <switcher IP>`. If that fails, the problem is the network, not the controller.
 4. The controller and switcher must be on the same network, or the network must route between them on TCP port **19010**.
+5. If the GoStream's network menu shows an address starting with **169.254**, it didn't get an address from the network. Its cable isn't reaching the network. Reseat the cable at both ends (at JP2, reseating it at the switch fixed this), or try a switch port you know works.
+6. From a computer on the same network, `nc -z <switcher IP> 19010` should say "succeeded".
 
 ## Dot stays red / the setup hotspot keeps appearing
 

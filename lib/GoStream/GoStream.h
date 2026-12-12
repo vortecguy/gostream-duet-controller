@@ -43,6 +43,7 @@ class GoStream {
   void send(const char* id, const char* type, int value, bool hasValue);
   void requestState();
   void requestTransitionSettings();
+  const char* statusId() const { return legacy_ ? "autoTransition" : "transitionStatus"; }
   void handleBytes();
   void handlePacket(const uint8_t* json, size_t len);
   int idToInput(int id) const;
@@ -75,6 +76,7 @@ class GoStream {
   bool sawTransitionActive_ = false;
   uint32_t lastTransitionPoll_ = 0;
   uint32_t lastSettingsPoll_ = 0;
+  bool legacy_ = false;                  // firmware < 2.3.0: older message names
   int style_ = 0;                        // 0 mix, 1 dip, 2 wipe
   float rates_[3] = {0, 0, 0};           // seconds; 0 = unknown
 

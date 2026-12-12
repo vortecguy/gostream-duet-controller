@@ -15,8 +15,8 @@ constexpr uint32_t RECONNECT_MS = 3000;
 constexpr uint32_t CONNECT_TIMEOUT_MS = 2000;  // non-blocking: the UI keeps running
 constexpr uint32_t POLL_MS = 1000;            // state refresh + keepalive
 constexpr uint32_t STALE_MS = 5000;           // no reply for this long -> reconnect
-constexpr uint32_t TRANSITION_POLL_MS = 150;
-constexpr uint32_t TRANSITION_MIN_MS = 400;
+constexpr uint32_t TRANSITION_POLL_MS = 250;
+constexpr uint32_t TRANSITION_MIN_MS = 1500;  // switcher may be slow to start (seen ~2 s on 2.2.0)
 constexpr uint32_t TRANSITION_GRACE_MS = 3000;  // give up this long after the expected end
 constexpr uint32_t TRANSITION_MAX_MS = 10000;   // ...or after this when the rate is unknown
 constexpr uint32_t SETTINGS_POLL_MS = 5000;     // transition style + rates
@@ -115,10 +115,18 @@ void GoStream::send(const char* id, const char* type, int value, bool hasValue) 
 void GoStream::requestState() {
   send("pgmIndex", "get", 0, false);
   send("pvwIndex", "get", 0, false);
-  send("transitionStatus", "get", 0, false);
+  send(statusId(), "get", 0, false);
 }
 
+// Firmware before 2.3.0 (e.g. 2.2.0) uses the older names: "autoTransition"
+// for the running state, "transitionIndex" for the style and
+// "transitionRate" [style] -> [style, seconds] for the rates.
 void GoStream::requestTransitionSettings() {
+  if (legacy_) {
+    send("transitionIndex", "get", 0, false);
+    for (int i = 0; i < 3; ++i) send("transitionRate", "get", i, true);
+    return;
+  }
   send("transitionStyle", "get", 0, false);
   send("transitionMixRate", "get", 0, false);
   send("transitionDipRate", "get", 0, false);
@@ -222,6 +230,7 @@ void GoStream::onConnected() {
   wasConnected_ = true;
   lastRx_ = lastPoll_ = millis();
   rxLen_ = 0;
+  send("version", "get", 0, false);
   send("inputList", "get", 0, false);
   requestState();
   requestTransitionSettings();
@@ -281,7 +290,7 @@ void GoStream::loop() {
       changed();
     } else if (now - lastTransitionPoll_ >= TRANSITION_POLL_MS) {
       lastTransitionPoll_ = now;
-      send("transitionStatus", "get", 0, false);
+      send(statusId(), "get", 0, false);
     }
   }
 }
@@ -331,7 +340,35 @@ void GoStream::handlePacket(const uint8_t* json, size_t len) {
     if (firstInt(value, v) && v != pvwId_) { pvwId_ = v; changed(); }
   } else if (!strcmp(id, "pgmIndex")) {
     if (firstInt(value, v) && v != pgmId_) { pgmId_ = v; changed(); }
-  } else if (!strcmp(id, "transitionStatus")) {
+  } else if (!strcmp(id, "version")) {
+    // "2.2.0": older than 2.3.0 -> legacy message names
+    const char* ver = value.is<JsonArrayConst>() ? (value[0] | "") : (value | "");
+    int major = 0, minor = 0;
+    if (sscanf(ver, "%d.%d", &major, &minor) >= 1) {
+      const bool legacy = major < 2 || (major == 2 && minor < 3);
+      Serial.printf("[gostream] firmware %s%s\n", ver, legacy ? " (legacy protocol)" : "");
+      if (legacy != legacy_) {
+        legacy_ = legacy;
+        requestState();
+        requestTransitionSettings();
+      }
+    }
+  } else if (!strcmp(id, "transitionIndex")) {
+    if (firstInt(value, v) && v >= 0 && v < 3 && v != style_) { style_ = v; changed(); }
+  } else if (!strcmp(id, "transitionRate")) {
+    // [style, seconds]
+    if (value.is<JsonArrayConst>() && value.size() >= 2) {
+      int which = -1;
+      float r = 0;
+      if (toInt(value[0], which) && which >= 0 && which < 3 && toFloat(value[1], r) && r > 0 &&
+          r <= 30 && r != rates_[which]) {
+        rates_[which] = r;
+        changed();
+      }
+    }
+  } else if (!strcmp(id, "transitionStatus") || (!strcmp(id, "autoTransition") && !value.isNull())) {
+    // 1 = running. (Legacy autoTransition also reports 2 = PGM and PVW are
+    // the same source, which counts as not running.)
     if (!firstInt(value, v)) return;
     if (v == 1) {
       sawTransitionActive_ = true;

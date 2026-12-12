@@ -31,10 +31,26 @@ EB A6 00 <length: u16 LE> <JSON, UTF-8> <CRC16-Modbus: u16 LE>
 | `pgmIndex` | Program source (read and push) |
 | `pvwIndex` | Preview source (set and push) |
 | `autoTransition` | Run the auto transition |
-| `transitionStatus` | Whether a transition is running. Polled every 150 ms during one |
+| `transitionStatus` | Whether a transition is running. Polled every 250 ms during one |
 | `transitionStyle` | Current style: `"Mix"`, `"Dip"` or `"Wipe"` |
 | `transitionMixRate` / `transitionDipRate` / `transitionWipeRate` | Auto transition length in seconds for each style. Polled every 5 s and used to time the AUTO button's blink and countdown |
 | `inputList` | Source IDs. Newer firmware reports `1..4`. Older firmware doesn't answer, so the default is `0..3` |
+
+### Older firmware (before 2.3.0)
+
+On connect, the controller sends `version` (for example `["2.2.0"]`). Firmware older than 2.3.0 uses different names, and the controller switches to them automatically.
+Tested on a GoStream Duet running 2.2.0:
+
+| Newer firmware | 2.2.0 | Notes |
+|---|---|---|
+| `transitionStatus` | `autoTransition` (get / push) | `1` = running, `0` = idle, `2` = PGM and PVW are the same source |
+| `transitionStyle` | `transitionIndex` | `0` mix, `1` dip, `2` wipe |
+| `transitionMixRate` etc. | `transitionRate` with value `[style]` | Answers `[style, seconds]` |
+| `inputList` | not supported | Inputs are numbered `0..3` |
+
+Unknown ids are answered with `{"id":"parse_error","type":"err","value":["PARSE_ERROR_NOT_FOND_ID"]}`.
+
+On 2.2.0, the switcher sometimes takes about 2 s to start a transition after AUTO. The controller keeps waiting for 1.5 s, and it also picks up a transition that starts later.
 
 ### Connection behaviour
 
