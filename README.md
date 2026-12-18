@@ -25,6 +25,23 @@ It turns the screen into a simple controller for an **OSEE GoStream Duet**:
 
 You don't need to put Wi-Fi details in the code. Setup happens on the device.
 
+## Updating the firmware
+
+Once a board runs 0.2.0 or later, update it over Wi-Fi: open the controller's settings page
+(`http://<controller-ip>/`) and click **Update firmware** at the bottom, or go straight to `/update`.
+
+- **Download and install** appears when a newer release is out. The page fetches it from the
+  project site, checks its size and SHA-256, and installs it. The browser needs internet access.
+- Or download `gostream-controller-<version>-update.bin` from
+  [Releases](https://github.com/vortecguy/gostream-duet-controller/releases) and upload it on the page.
+
+The page and the controller both refuse the wrong file: another chip, the complete USB image, or
+another project's firmware. Settings are kept. For a new board, or one on firmware older than 0.2.0, flash
+`gostream-controller-<version>.bin` once over USB at address 0x0 (or use `pio run -t upload`).
+
+Making a release: bump `GSCTL_VERSION` in `platformio.ini`, run `tools/make-release.sh`, commit
+`docs/firmware/`, push, and publish `release/<version>/*` with `gh release create`.
+
 ## Wi-Fi setup (from your phone)
 
 1. When nothing is saved yet, the screen shows **Wi-Fi setup** and the board broadcasts an open

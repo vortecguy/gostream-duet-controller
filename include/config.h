@@ -20,3 +20,17 @@
 #ifndef GOSTREAM_PORT
 #define GOSTREAM_PORT 19010
 #endif
+
+// Firmware version: set in platformio.ini (build_flags).
+#ifndef GSCTL_VERSION
+#define GSCTL_VERSION "0.0.0-dev"
+#endif
+
+// Where the update page finds the newest release: latest.json and the update file, on the project
+// site (tools/make-release.sh puts them in docs/firmware/, served by GitHub Pages).
+#ifndef GSCTL_FEED_URL
+#define GSCTL_FEED_URL "https://vortecguy.github.io/gostream-duet-controller/firmware/"
+#endif
+#ifndef GSCTL_REPO_URL
+#define GSCTL_REPO_URL "https://github.com/vortecguy/gostream-duet-controller"
+#endif

@@ -2,12 +2,14 @@
 
 #include <DNSServer.h>
 #include <Preferences.h>
+#include <Update.h>
 #include <WebServer.h>
 #include <WiFi.h>
 
 #include <vector>
 
 #include "config.h"
+#include "update_page.h"
 
 namespace net {
 namespace {
@@ -34,6 +36,10 @@ uint32_t lastAttempt_ = 0;
 uint32_t disconnectedSince_ = 0;
 wl_status_t lastStatus_ = WL_NO_SHIELD;
 uint32_t applyAt_ = 0;   // apply newly saved settings at this time (0 = none)
+uint32_t restartAt_ = 0; // restart after a firmware update (0 = none)
+bool updateOk_ = false;
+bool firstChunk_ = false;
+String updateError_;
 
 String scanHtml_;
 uint32_t scanAt_ = 0;
@@ -167,6 +173,7 @@ void handleRoot() {
          "\" inputmode=\"decimal\" value=\"" + esc(cfg.camIp[i]) + "\" placeholder=\"blank = no tally\">";
   }
   h += "<button type=\"submit\">Save and connect</button></form>";
+  h += "<p class=\"hint\" style=\"margin-top:28px\">Firmware v" GSCTL_VERSION " &middot; <a href=\"/update\">Update firmware</a></p>";
   h += FPSTR(kTail);
   web.send(200, "text/html", h);
 }
@@ -234,6 +241,72 @@ void handleSave() {
   changed();
 }
 
+// ---------- firmware update ----------
+
+// Every GoStream controller app contains this text; the update page looks for it so a firmware
+// from another project on the same board isn't installed by mistake.
+const char kFwTag[] = "gsctl-fw:" GSCTL_VERSION;
+
+// The same checks the update page makes in the browser, on the first chunk, before anything is
+// written. Returns why the file is wrong, or "" when it looks like an ESP32-S3 app image.
+String wrongFile(const uint8_t* b, size_t n) {
+  if (n < 36) return "";  // too short to tell; the updater checks it
+  if (b[0] != 0xE9) return "This isn't a firmware file for this controller";
+  if (b[12] != 9 || b[13] != 0) return "This firmware is for a different chip, not this ESP32-S3";
+  if (!(b[32] == 0x32 && b[33] == 0x54 && b[34] == 0xCD && b[35] == 0xAB))
+    return "This is the complete USB image; use gostream-controller-<version>-update.bin";
+  return "";
+}
+
+void handleUpdatePage() {
+  String info = String("{\"board\":\"FNK0104N\",\"version\":\"" GSCTL_VERSION "\",\"feed\":\"" GSCTL_FEED_URL
+                       "\",\"repo\":\"" GSCTL_REPO_URL "\",\"tag\":\"") + kFwTag + "\"}";
+  web.setContentLength(CONTENT_LENGTH_UNKNOWN);
+  web.send(200, "text/html", "");
+  web.sendContent_P(PAGE_UPDATE_A);
+  web.sendContent(info);
+  web.sendContent_P(PAGE_UPDATE_B);
+  web.sendContent("");
+}
+
+void handleUpdateUpload() {
+  HTTPUpload& up = web.upload();
+  if (up.status == UPLOAD_FILE_START) {
+    updateOk_ = false;
+    updateError_ = "";
+    firstChunk_ = true;
+    Serial.printf("[update] receiving %s\n", up.filename.c_str());
+    if (!Update.begin(UPDATE_SIZE_UNKNOWN)) updateError_ = "not enough space";
+  } else if (up.status == UPLOAD_FILE_WRITE) {
+    if (firstChunk_) {
+      firstChunk_ = false;
+      const String why = wrongFile(up.buf, up.currentSize);
+      if (why.length()) {
+        updateError_ = why;
+        Update.abort();
+      }
+    }
+    if (updateError_.isEmpty() && Update.isRunning() && Update.write(up.buf, up.currentSize) != up.currentSize)
+      updateError_ = Update.errorString();
+  } else if (up.status == UPLOAD_FILE_END) {
+    updateOk_ = updateError_.isEmpty() && Update.end(true);
+    if (!updateOk_ && updateError_.isEmpty()) updateError_ = Update.errorString();
+    Serial.printf("[update] %s (%u bytes)\n", updateOk_ ? "ok" : updateError_.c_str(), (unsigned)up.totalSize);
+  } else if (up.status == UPLOAD_FILE_ABORTED) {
+    Update.abort();
+    updateError_ = "upload interrupted";
+  }
+}
+
+void handleUpdateDone() {
+  if (updateOk_) {
+    web.send(200, "text/plain", "ok");
+    restartAt_ = millis() + 1500;  // let the reply reach the browser first
+  } else {
+    web.send(500, "text/plain", updateError_.length() ? updateError_ : String("upload failed"));
+  }
+}
+
 void handleRedirect() {
   const String loc = (mode_ == Mode::Portal && web.client().localIP() == WiFi.softAPIP())
       ? String("http://") + WiFi.softAPIP().toString() + "/"
@@ -249,6 +322,8 @@ void startWeb() {
     handleRoot();
   });
   web.on("/save", HTTP_POST, handleSave);
+  web.on("/update", HTTP_GET, handleUpdatePage);
+  web.on("/update", HTTP_POST, handleUpdateDone, handleUpdateUpload);
   // Captive-portal probes from Android / iOS / Windows -> our page.
   web.on("/generate_204", handleRedirect);
   web.on("/hotspot-detect.html", handleRedirect);
@@ -324,6 +399,12 @@ void loop() {
   }
 
   web.handleClient();
+
+  if (restartAt_ && (int32_t)(now - restartAt_) >= 0) {
+    Serial.println("[update] restarting into the new firmware");
+    delay(100);
+    ESP.restart();
+  }
 
   if (applyAt_ && (int32_t)(now - applyAt_) >= 0) {
     applyAt_ = 0;
